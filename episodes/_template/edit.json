@@ -1,0 +1,20 @@
+{
+  "source": "D:/影片/2026-01-01",
+  "date": "20260101",
+  "chapters": [
+    {"title": "精彩預告", "title_en": "Highlights", "label": false, "bgm": "bright", "cuts": [
+      {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
+      {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
+      {"clip": "0002", "in": 1.0, "out": 6.0, "title": ["台南", "TAINAN"]}
+    ]},
+    {"title": "老街散步", "title_en": "Old Street", "bgm": "calm", "cuts": [
+      {"clip": "0001", "in": 0.5, "out": 6.5, "zh": "早上的老街還很安靜", "en": "The old street is still quiet"},
+      {"clip": "0002", "in": 3.0, "out": 9.0}
+    ]},
+    {"title": "海邊夕陽", "title_en": "Sunset by the Sea", "bgm": "dreamy", "cuts": [
+      {"clip": "0003", "in": 0.0, "out": 6.0, "zh": "傍晚走到海邊", "en": "At the seaside by evening", "span": 2},
+      {"clip": "0003", "in": 8.0, "out": 14.0, "fade_out": true},
+      {"end_card": true}
+    ]}
+  ]
+}

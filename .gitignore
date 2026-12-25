@@ -1,0 +1,19 @@
+# 憑證（絕對不可提交）
+.secrets/
+
+# 個人的頻道設定與各集內容，只留在自己的電腦
+channel.local.md
+episodes/*
+!episodes/_template/
+episodes/*/raw/
+assets/bgm/*.mp3
+assets/bgm/*.wav
+assets/bgm/*.m4a
+assets/bgm/*.flac
+
+# 套件與暫存
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

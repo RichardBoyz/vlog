@@ -1,0 +1,86 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["opencv-python-headless>=4.10", "numpy"]
+# ///
+"""uv run test_make_vlog.py"""
+import json
+import tempfile
+from pathlib import Path
+
+import make_vlog as m
+import faces
+
+# a face missed for a few frames stays covered, and is covered before it is first and after it is last seen
+seen = [(n, 0.1 + n / 1000, 0.5, 0.02, 0.03, 0.9) for n in (20, 22, 24, 40, 42)]
+t = faces.tracks(seen, 100)
+assert sorted(t) == list(range(2, 62)) and all(len(b) == 1 for b in t.values())
+assert abs(t[32][0][0] - (0.11 + 0.032)) < 1e-6
+# a weak one-off detection is dropped, two people stay two people
+assert faces.tracks([(4, 0.5, 0.5, 0.02, 0.03, 0.7)], 50) == {}
+# a large one needs a better score than a small one: food and trees reach 0.88
+assert not faces.tracks([(n, 0.5, 0.5, 0.2, 0.3, 0.88) for n in (0, 2, 4)], 6)
+assert faces.tracks([(n, 0.5, 0.5, 0.2, 0.3, 0.9) for n in (0, 2, 4)], 6)
+two = faces.tracks([(n, x, 0.5, 0.02, 0.03, 0.9) for n in (0, 2, 4) for x in (0.2, 0.7)], 6)
+assert len(two[3]) == 2
+# the mask is solid on the face, soft at the edge, empty elsewhere
+px = faces.mask([(0.5, 0.5, 0.1, 0.15, 2)])
+assert [faces.level(w / 3840) for w in (20, 100, 400)] == [0, 1, 2]
+assert len(px) == 3 * 960 * 540 and not any(px[:2 * 960 * 540])
+row = px[(2 * 540 + 270) * 960:(2 * 540 + 271) * 960]
+assert row[480] == 255 and row[100] == 0 and any(0 < v < 255 for v in row)
+
+# a manual blur path moves in a straight line between its points and stops at the last one
+m.find_faces = lambda job: type("Empty", (), {"read_text": lambda self: "[]"})()
+path = m.blurred({"frames": 600, "blur_path": [[0.02, 0.05, [1, 0.2, 0.4], [2, 0.4, 0.4], [3, 0.4, 0.8]]]}, None)
+assert min(path) == 60 and max(path) == 179 and all(len(b) == 1 for b in path.values())
+assert abs(path[90][0][0] - 0.3) < 1e-3 and abs(path[150][0][1] - 0.6) < 2e-3
+
+# audio length follows the picture with no drift: the cuts' samples add up to the whole
+cuts, at = [], 0
+for frames in (77, 301, 45):
+    cuts.append({"clip": "0001", "frames": frames, "start": at})
+    at += frames
+assert sum(m.sample(c["start"] + c["frames"]) - m.sample(c["start"]) for c in cuts) == m.sample(at)
+
+# subtitles: a span covers the next cut; an unreadable line is refused
+cuts[0] |= {"zh": "測試字幕", "en": "Test line", "span": 2}
+(start, end, *_), = m.subtitles(cuts)
+assert abs(start - 0.2) < 1e-6 and abs(end - (378 / m.FPS - 0.1)) < 1e-6
+cuts[2] |= {"zh": "這一句很長但是畫面只有不到一秒", "en": "Far too much to read in this time"}
+try:
+    m.subtitles(cuts)
+except SystemExit:
+    pass
+else:
+    raise AssertionError("unreadable subtitle accepted")
+assert m.stamp(3661.5) == "01:01:01,500"
+
+# a note runs on over neighbouring cuts: only the first fades in and only the last fades out
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    for n in range(1, 5):
+        (d / f"DJI_20260101000000_000{n}_D.MP4").touch()
+    card, note = {"title": ["A", "B"]}, {"note": ["中", "en"]}
+    cut = lambda n, **k: {"clip": f"000{n}", "in": 0, "out": 2, **k}
+    (d / "edit.json").write_text(json.dumps({"source": str(d), "chapters": [
+        {"title": "t", "title_en": "t", "cuts": [cut(1, **card), cut(2, **note), cut(3, **note), cut(4)]}]}), encoding="utf-8")
+    m.probe = lambda path: 10
+    _, got = m.load(d)
+assert [c.get("note_fade") for c in got] == [None, [400, 0], [0, 400], None]
+assert [bool(c["label"]) for c in got] == [False, True, False, False]  # the title card passes the label on
+
+# the example that ships with the project loads, and its end card needs nothing but "end_card"
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    example = json.loads((Path(__file__).resolve().parents[4] / "episodes/_template/edit.json").read_text(encoding="utf-8"))
+    for clip in {c["clip"] for ch in example["chapters"] for c in ch["cuts"] if "clip" in c}:
+        (d / f"DJI_{example['date']}000000_{clip}_D.MP4").touch()
+    (d / "edit.json").write_text(json.dumps({**example, "source": str(d)}), encoding="utf-8")
+    m.probe = lambda path: 60
+    _, got = m.load(d)
+    m.subtitles(got)
+    assert got[-1]["end_card"] and got[-1]["frames"] == 420 and got[-1]["volume"] == -60
+    # other cameras: a clip is named by its file name
+    (d / "IMG 12.MOV").touch()
+    assert [p.name for p in m.find_clip(d, "IMG 12")] == ["IMG 12.MOV"] and m.name({"clip": "IMG 12"}) == "IMG_12"
+print("ok")
