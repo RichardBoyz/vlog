@@ -137,7 +137,7 @@ uv run .claude/skills/vlog-subtitles/scripts/srt_tools.py validate episodes/<集
 檢查預覽圖的尺寸和大小，並產生縮小後的樣子：
 
 ```powershell
-uv run --with pillow .claude/skills/youtube-thumbnail/scripts/thumbnail_preflight.py episodes/<集數>/thumbnail.jpg --out-dir episodes/<集數>/_preview
+uv run --with pillow .claude/skills/youtube-thumbnail/scripts/thumbnail_preflight.py episodes/<集數>/thumbnail.jpg --proof-dir episodes/<集數>/_preview
 ```
 
 設計建議見 [youtube-thumbnail](../.claude/skills/youtube-thumbnail/SKILL.md)。
