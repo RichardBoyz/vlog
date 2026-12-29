@@ -11,6 +11,7 @@ uv run $M episodes/<集數>                # 全部：final.mp4、subtitles/*.sr
 uv run $M episodes/<集數> --subs         # 只重寫字幕和章節時間
 uv run $M episodes/<集數> --only 0094    # 只算這幾支素材的片段，用來檢查
 uv run .claude/skills/vlog-edit/scripts/test_make_vlog.py   # 改過腳本後跑
+uv run .claude/skills/vlog-edit/scripts/test_preview_server.py   # 改過預覽頁後跑
 ```
 
 - 沒改過的片段會沿用 `_work/` 裡算好的，重跑很快。上傳後可以刪掉整個 `_work/`
