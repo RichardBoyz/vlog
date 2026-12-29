@@ -142,6 +142,27 @@ uv run --with pillow .claude/skills/youtube-thumbnail/scripts/thumbnail_prefligh
 
 設計建議見 [youtube-thumbnail](../.claude/skills/youtube-thumbnail/SKILL.md)。
 
+## 上傳前預覽
+
+```powershell
+uv run .claude/skills/vlog-edit/scripts/preview_page.py episodes/<集數>
+```
+
+做好 1080p 手機版（成片沒變就不重做）和 `開啟預覽.cmd`，都放在這一集的資料夾。重新剪輯後要再跑一次（2026-12-29）。
+
+點兩下 `開啟預覽.cmd`：
+
+- 電腦的瀏覽器會自動打開預覽頁，播 4K 原片。可以套中文、英文或雙語字幕，點章節跳到那一段
+- 手機開著 Tailscale、和電腦登入同一個帳號，就能打開視窗裡的 `http://….ts.net/`，播 1080p 小檔。只有同一個帳號的裝置看得到
+- 關掉視窗，電腦和手機的預覽就一起停止
+
+**邊看邊記意見**：按「在 05:08 加意見」或鍵盤 `N`，影片會暫停並記下時間。寫完直接按播放，或按 `Ctrl+Enter`。新加的意見排在最上面。
+
+- 手機和電腦的意見會互相同步（約 5 秒內），並自動存進這一集的 `意見.json`，每一則都附時間、章節、當時的字幕和成片版本。剪輯的人直接讀這個檔案，不用匯出
+- 連不到電腦時，意見先存在那台裝置的瀏覽器裡，連上後自動補存
+- 兩邊同時改同一則，留下最後改的那一版；刪除會同步到兩邊
+- 改好新版後，按「全部刪除」再開始記
+
 ## 結尾動畫
 
 直接用不需要安裝任何東西。想改文字、字體或顏色時才需要 [Node.js](https://nodejs.org) 24：
