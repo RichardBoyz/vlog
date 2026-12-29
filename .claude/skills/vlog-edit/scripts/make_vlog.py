@@ -20,6 +20,7 @@ import wave
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
+from statistics import median
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bgm
@@ -28,6 +29,9 @@ import faces
 FPS = 60000 / 1001
 RATE = 48000
 AMBIENT, MUSIC, FINAL = -24, -21, -14  # LUFS
+# holds back voices, announcements and clatter that jump out; the usual background sound stays under the threshold
+EVEN = "acompressor=threshold=-22dB:ratio=8:attack=5:release=250:detection=rms,alimiter=limit=0.25:level=0"
+ROOT = Path(__file__).resolve().parents[4]  # own music files are named from here
 END_CARD = Path(__file__).resolve().parents[1] / "endcard" / "endcard.mp4"
 RENDER_VERSION = 2  # raise it when the picture filters change, so cached cuts are rendered again
 
@@ -71,6 +75,9 @@ def load(ep):
     if not src.is_dir():
         sys.exit(f"edit.json: source folder not found: {src}")
     for c, chapter in enumerate(edit["chapters"]):
+        music = chapter["bgm"]
+        if music != "none" and music not in bgm.STYLES and not (ROOT / music).is_file():
+            errors.append(f"chapter {c + 1}: bgm {music!r} is not a style ({', '.join(bgm.STYLES)}), a music file or none")
         first = next((i for i, x in enumerate(chapter["cuts"]) if not x.get("title")), None)  # a title card keeps the label off
         for i, cut in enumerate(chapter["cuts"]):
             if cut.get("end_card"):  # only the animation is seen; the clip before it stands in for the picture and a silent sound
@@ -276,9 +283,18 @@ def count_frames(path):
                     "stream=nb_read_packets", "-of", "csv=p=0", path]).stdout)
 
 
-def loudness(path, *before):
-    p = run(["ffmpeg", "-hide_banner", *before, "-i", path, "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"])
-    return float(re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", p.stderr.decode("utf-8", "replace"))[-1])
+def meter(path, *before):
+    return run(["ffmpeg", "-hide_banner", *before, "-i", path, "-map", "0:a:0", "-af", "ebur128", "-f", "null", "-"]
+               ).stderr.decode("utf-8", "replace")
+
+
+def loudness(path):
+    return float(re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", meter(path))[-1])
+
+
+def usual(path, *before):
+    """The middle loudness, which one loud moment does not move; -70 for silence."""
+    return median([float(x) for x in re.findall(r"M:\s*(-?[\d.]+)", meter(path, *before)) if float(x) > -70] or [-70])
 
 
 def sample(frame):
@@ -286,17 +302,30 @@ def sample(frame):
 
 
 def ambient(cut, work):
-    """The cut's own sound, brought near one level, exactly as long as its picture."""
+    """The cut's own sound, brought near one level without sudden loud moments, exactly as long as its picture."""
     n = sample(cut["start"] + cut["frames"]) - sample(cut["start"])
-    out = work / f"amb_{name(cut)}_{key(cut, n, AMBIENT)}.wav"
+    out = work / f"amb_{name(cut)}_{key(cut, n, AMBIENT, EVEN, "usual")}.wav"
     if not out.exists():
-        level = loudness(cut["path"], "-ss", f"{cut['in']:.4f}", "-t", f"{n / RATE:.4f}")
-        gain = max(-20, min(10, AMBIENT - level)) + cut.get("volume", 0)
+        level = usual(cut["path"], "-ss", f"{cut['in']:.4f}", "-t", f"{n / RATE:.4f}")
+        gain = max(-20, min(10, AMBIENT - level))
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{cut['in']:.4f}", "-i", cut["path"], "-map", "0:a:0", "-af",
-             f"highpass=f=90,volume={gain:.1f}dB,alimiter=limit=0.7:level=0,aresample={RATE},apad,atrim=end_sample={n},"
+             f"highpass=f=90,volume={gain:.1f}dB,{EVEN},volume={cut.get('volume', 0)}dB,alimiter=limit=0.7:level=0,aresample={RATE},apad,atrim=end_sample={n},"
              f"afade=t=in:d=0.08,afade=t=out:st={n / RATE - 0.08:.3f}:d=0.08",
              "-ac", "2", "-ar", RATE, "-c:a", "pcm_s16le", out])
     return out
+
+
+def music_runs(edit, cuts):
+    """[[bgm, start, end, seed]]: neighbouring chapters with the same "bgm" share one piece, "none" is silence."""
+    runs = []
+    for c, chapter in enumerate(edit["chapters"]):
+        mine = [x for x in cuts if x["chapter"] == c]
+        end = (mine[-1]["start"] + mine[-1]["frames"]) / FPS
+        if runs and runs[-1][0] == chapter["bgm"]:
+            runs[-1][2] = end
+        else:
+            runs.append([chapter["bgm"], mine[0]["start"] / FPS, end, chapter.get("bgm_seed")])
+    return [r for r in runs if r[0] != "none"]
 
 
 def sound(ep, edit, cuts, work):
@@ -308,22 +337,15 @@ def sound(ep, edit, cuts, work):
         for p in parts:
             with wave.open(str(p)) as r:
                 w.writeframes(r.readframes(r.getnframes()))
-    # consecutive chapters with the same "bgm" share one piece of music
-    runs = []
-    for c, chapter in enumerate(edit["chapters"]):
-        mine = [x for x in cuts if x["chapter"] == c]
-        end = (mine[-1]["start"] + mine[-1]["frames"]) / FPS
-        if runs and runs[-1][0] == chapter["bgm"]:
-            runs[-1][2] = end
-        else:
-            runs.append([chapter["bgm"], mine[0]["start"] / FPS, end, chapter.get("bgm_seed")])
+    runs = music_runs(edit, cuts)
     cmd, graph, names = ["ffmpeg", "-v", "error", "-y", "-i", amb], [], "[0:a]"
     for i, (style, start, end, seed) in enumerate(runs, 1):
-        loop = work / f"bgm_{i}_{style}.wav"
-        if not loop.exists():
+        own = style not in bgm.STYLES
+        loop = ROOT / style if own else work / f"bgm_{i}_{style}.wav"
+        if not own and not loop.exists():
             bgm.write_loop(loop, seed or f"{ep.name}-{i}", style)
         gain, secs = MUSIC - loudness(loop), end - start
-        cmd += ["-stream_loop", "-1", "-i", loop]
+        cmd += ["-stream_loop", "0" if own else "-1", "-i", loop]
         graph.append(f"[{i}:a]atrim=end={secs:.3f},volume={gain:.1f}dB,afade=t=in:d=1.2,"
                      f"afade=t=out:st={max(0, secs - 2.5):.3f}:d=2.5,adelay={round(start * 1000)}:all=1[m{i}]")
         names += f"[m{i}]"
