@@ -1,0 +1,79 @@
+@import "tailwindcss" source(".");
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Neutral greys around the film, so its colours are judged as they are. The one colour is the editor's grease pencil. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#e6e6e6, #1b1b1b);
+  --foreground: light-dark(#1f1f1f, #ececec);
+  --card: light-dark(#f6f6f6, #272727);
+  --card-foreground: var(--foreground);
+  --popover: light-dark(#fbfbfb, #2e2e2e);
+  --popover-foreground: var(--foreground);
+  --primary: #ffc91f;
+  --primary-foreground: #1f1f1f;
+  --secondary: light-dark(#dadada, #363636);
+  --secondary-foreground: var(--foreground);
+  --muted: light-dark(#d9d9d9, #353535);
+  --muted-foreground: light-dark(#555555, #b0b0b0);
+  --accent: light-dark(#e4e4e4, #3b3b3b);
+  --accent-foreground: var(--foreground);
+  --destructive: light-dark(#b3261e, #ff9a91);
+  --border: light-dark(#c4c4c4, #444444);
+  --input: light-dark(#8a8a8a, #757575);
+  --ring: light-dark(#1f1f1f, #ececec);
+  --radius: 0.25rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: 0.125rem;
+  --radius-md: 0.1875rem;
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --font-sans: "Noto Sans TC", "Noto Sans CJK TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-title: "Noto Serif TC", "Noto Serif CJK TC", "Songti TC", "PMingLiU", serif;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background font-sans text-foreground;
+  }
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+  video::cue {
+    font-family: var(--font-sans);
+    background: rgb(8 8 8 / 0.75);
+    color: #fff;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0s !important;
+      transition-duration: 0s !important;
+    }
+  }
+}
