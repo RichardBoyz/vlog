@@ -5,7 +5,10 @@
 """uv run test_make_vlog.py"""
 import json
 import tempfile
+import wave
 from pathlib import Path
+
+import numpy as np
 
 import make_vlog as m
 import faces
@@ -63,11 +66,38 @@ with tempfile.TemporaryDirectory() as d:
     card, note = {"title": ["A", "B"]}, {"note": ["中", "en"]}
     cut = lambda n, **k: {"clip": f"000{n}", "in": 0, "out": 2, **k}
     (d / "edit.json").write_text(json.dumps({"source": str(d), "chapters": [
-        {"title": "t", "title_en": "t", "cuts": [cut(1, **card), cut(2, **note), cut(3, **note), cut(4)]}]}), encoding="utf-8")
+        {"title": "t", "title_en": "t", "bgm": "none", "cuts": [cut(1, **card), cut(2, **note), cut(3, **note), cut(4)]}]}), encoding="utf-8")
     m.probe = lambda path: 10
     _, got = m.load(d)
 assert [c.get("note_fade") for c in got] == [None, [400, 0], [0, 400], None]
 assert [bool(c["label"]) for c in got] == [False, True, False, False]  # the title card passes the label on
+
+# music: neighbours with the same "bgm" share one piece, "none" leaves a gap, and a name that is no style or file is refused
+cuts = [{"chapter": c, "start": c * 600, "frames": 600} for c in range(5)]
+got = m.music_runs({"chapters": [{"bgm": b} for b in ("calm", "calm", "none", "a.mp3", "none")]}, cuts)
+assert [(r[0], round(r[1]), round(r[2])) for r in got] == [("calm", 0, 20), ("a.mp3", 30, 40)]
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    (d / "edit.json").write_text(json.dumps({"source": str(d), "chapters": [{"bgm": "missing.mp3", "cuts": []}]}), encoding="utf-8")
+    try:
+        m.load(d)
+    except SystemExit as e:
+        assert "missing.mp3" in str(e)
+    else:
+        raise AssertionError("missing music accepted")
+
+# a sudden loud second is held back, the quiet sound around it is not
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    noise = np.random.default_rng(1).normal(0, 0.02, (6 * m.RATE, 2))
+    noise[3 * m.RATE:4 * m.RATE] *= 10  # 20 dB louder
+    with wave.open(str(d / "in.wav"), "wb") as w:
+        w.setnchannels(2), w.setsampwidth(2), w.setframerate(m.RATE)
+        w.writeframes((noise.clip(-1, 1) * 32767).astype("<i2").tobytes())
+    with wave.open(str(m.ambient({"clip": "in", "path": d / "in.wav", "in": 0, "start": 0, "frames": 359}, d))) as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, 2) / 32768
+    rms = [20 * np.log10(np.sqrt((x[int(a * m.RATE):int(b * m.RATE)] ** 2).mean())) for a, b in ((1, 2.5), (3.2, 3.9))]
+    assert 3 < rms[1] - rms[0] < 14, rms
 
 # the example that ships with the project loads, and its end card needs nothing but "end_card"
 with tempfile.TemporaryDirectory() as d:

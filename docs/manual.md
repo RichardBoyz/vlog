@@ -64,8 +64,8 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
 |---|---|
 | `title`、`title_en` | 章節名稱，會出現在畫面左下角的地名字卡和 `chapters.txt` |
 | `label` | 設 `false` 就不顯示地名字卡，用在開場預告 |
-| `bgm` | 配樂風格：`calm` 平靜、`bright` 明亮、`curious` 好奇、`lofi` 慵懶、`driving` 有衝勁、`dreamy` 夢幻。相鄰章節寫一樣就接續同一首 |
-| `bgm_seed` | 選填。寫任意文字，同樣的文字會做出同一首曲子 |
+| `bgm` | 配樂風格：`calm` 平靜、`bright` 明亮、`curious` 好奇、`lofi` 慵懶、`driving` 有衝勁、`dreamy` 夢幻。相鄰章節寫一樣就接續同一首。也可以寫自己的音樂檔，例如 `assets/bgm/song.mp3`：從這章開頭播一次、不循環，播完就只剩現場聲。寫 `none` = 這章不放音樂 |
+| `bgm_seed` | 選填，只用在內建風格。寫任意文字，同樣的文字會做出同一首曲子 |
 
 每個片段：
 
@@ -78,7 +78,7 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
 | `fade_in`、`fade_out` | 從黑淡入、淡出到黑；整支的頭尾會自動加 |
 | `end_card` | 只寫 `{"end_card": true}`，放在最後一段：黑底播放 7 秒共用結尾動畫，配樂照常 |
 | `zh`、`en` | 這段的字幕，兩個都要有。`span` = 停留幾段（預設 1）。太短讀不完、太長會停止並說明 |
-| `volume` | 環境音增減幾 dB（預設已自動拉齊），例如風聲太大用 `-8` |
+| `volume` | 環境音增減幾 dB（預設已自動拉齊，突然變大的聲音也會壓低），例如風聲太大用 `-8` |
 | `not_faces` | 誤判的區域 `[[x, y, 寬, 高]]`（0～1 的比例，左上角起算），例如佛像、鹿；可再加起訖秒數（從這一段的開頭算）`[x, y, 寬, 高, 起, 訖]` |
 | `blur` | 手動霧化的區域 `[[x, y, 寬, 高]]`，可加起訖秒數（從這段開頭算）`[x, y, 寬, 高, 0, 1.5]` |
 | `blur_path` | 會移動的手動霧化 `[[寬, 高, [秒, 中心x, 中心y], [秒, 中心x, 中心y], …]]`，兩點之間等速移動 |
