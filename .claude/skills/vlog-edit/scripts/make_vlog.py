@@ -22,6 +22,8 @@ from functools import cache
 from pathlib import Path
 from statistics import median
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bgm
 import faces
@@ -29,6 +31,7 @@ import faces
 FPS = 60000 / 1001
 RATE = 48000
 AMBIENT, MUSIC, FINAL = -24, -21, -14  # LUFS
+JOIN = RATE * 3 // 10  # the sound of a cut runs on under the start of the next one, so it never drops out between them
 # holds back voices, announcements and clatter that jump out; the usual background sound stays under the threshold
 EVEN = "acompressor=threshold=-22dB:ratio=8:attack=5:release=250:detection=rms,alimiter=limit=0.25:level=0"
 ROOT = Path(__file__).resolve().parents[4]  # own music files are named from here
@@ -58,7 +61,10 @@ def gpu():
 
 
 def find_clip(src, clip, date=""):
-    """A DJI clip by its four-digit number, any other video by its file name without the extension."""
+    """A DJI clip by its four-digit number, any other video by its file name without the extension,
+    and a made one, such as an animation, by its path from the project folder."""
+    if "/" in clip:
+        return [p for p in [ROOT / clip] if p.is_file()]
     return list(src.glob(f"DJI_{date}*_{clip}_*.MP4")) or [
         p for p in src.glob("*") if p.stem == clip and p.suffix.lower() in (".mp4", ".mov", ".mkv", ".m4v")]
 
@@ -155,8 +161,9 @@ def ass(cut):
     secs = cut["frames"] / FPS
     rows = []
     if cut.get("title"):
-        big, small = cut["title"]
-        rows.append(f"Dialogue: 0,{clock(0.2)},{clock(secs - 0.1)},Title,,0,0,0,,{{\\fad(400,300)}}{big}\\N{{\\fs110\\b0\\fsp14}}{small}")
+        big, *small = cut["title"]  # the small line is optional
+        small = "".join(f"\\N{{\\fs110\\b0\\fsp14}}{x}" for x in small)
+        rows.append(f"Dialogue: 0,{clock(0.2)},{clock(secs - 0.1)},Title,,0,0,0,,{{\\fad(400,300)}}{big}{small}")
     elif cut["label"]:
         zh, en = cut["label"]
         rows.append(f"Dialogue: 0,{clock(0.3)},{clock(min(secs - 0.1, 4.2))},Label,,0,0,0,,{{\\fad(350,350)}}{zh}\\N{{\\fs56\\b0\\fsp4}}{en}")
@@ -302,17 +309,35 @@ def sample(frame):
 
 
 def ambient(cut, work):
-    """The cut's own sound, brought near one level without sudden loud moments, exactly as long as its picture."""
+    """The cut's own sound, brought near one level without sudden loud moments, JOIN samples longer than its picture."""
     n = sample(cut["start"] + cut["frames"]) - sample(cut["start"])
-    out = work / f"amb_{name(cut)}_{key(cut, n, AMBIENT, EVEN, "usual")}.wav"
+    out = work / f"amb_{name(cut)}_{key(cut, n, AMBIENT, EVEN, JOIN)}.wav"
     if not out.exists():
         level = usual(cut["path"], "-ss", f"{cut['in']:.4f}", "-t", f"{n / RATE:.4f}")
         gain = max(-20, min(10, AMBIENT - level))
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{cut['in']:.4f}", "-i", cut["path"], "-map", "0:a:0", "-af",
-             f"highpass=f=90,volume={gain:.1f}dB,{EVEN},volume={cut.get('volume', 0)}dB,alimiter=limit=0.7:level=0,aresample={RATE},apad,atrim=end_sample={n},"
-             f"afade=t=in:d=0.08,afade=t=out:st={n / RATE - 0.08:.3f}:d=0.08",
+             f"highpass=f=90,volume={gain:.1f}dB,{EVEN},volume={cut.get('volume', 0)}dB,alimiter=limit=0.7:level=0,aresample={RATE},atrim=end_sample={n + JOIN}",
              "-ac", "2", "-ar", RATE, "-c:a", "pcm_s16le", out])
     return out
+
+
+def joined(cuts, parts):
+    """The cuts' sounds in a row, each blended into the next, as blocks as long as the pictures."""
+    up = np.linspace(0, 1, JOIN)[:, None]
+    tail, before = np.zeros((JOIN, 2)), None
+    for cut, part in zip(cuts, parts, strict=True):
+        n = sample(cut["start"] + cut["frames"]) - sample(cut["start"])
+        with wave.open(str(part)) as r:
+            x = np.frombuffer(r.readframes(r.getnframes()), "<i2").reshape(-1, 2).astype(float)
+        if len(x) < n + JOIN:  # the clip ends here: its last moment backwards fills the rest
+            x = np.pad(x, ((0, n + JOIN - len(x)), (0, 0)), "symmetric")
+        same = before and before["path"] == cut["path"] and abs(before["in"] + before["frames"] / FPS - cut["in"]) < 2 / FPS
+        # equal power for two different sounds, a plain blend where one take simply goes on
+        x[:JOIN] = x[:JOIN] * up + tail * (1 - up) if same else x[:JOIN] * np.sin(up * np.pi / 2) + tail * np.cos(up * np.pi / 2)
+        if cut is cuts[-1]:
+            x[:n][-JOIN:] *= 1 - up[-min(n, JOIN):]
+        yield np.clip(x[:n], -32768, 32767).astype("<i2").tobytes()
+        tail, before = x[n:], cut
 
 
 def music_runs(edit, cuts):
@@ -334,9 +359,8 @@ def sound(ep, edit, cuts, work):
     amb = work / "ambient.wav"
     with wave.open(str(amb), "wb") as w:
         w.setnchannels(2), w.setsampwidth(2), w.setframerate(RATE)
-        for p in parts:
-            with wave.open(str(p)) as r:
-                w.writeframes(r.readframes(r.getnframes()))
+        for block in joined(cuts, parts):
+            w.writeframes(block)
     runs = music_runs(edit, cuts)
     cmd, graph, names = ["ffmpeg", "-v", "error", "-y", "-i", amb], [], "[0:a]"
     for i, (style, start, end, seed) in enumerate(runs, 1):

@@ -3,8 +3,8 @@
   "date": "20260101",
   "chapters": [
     {"title": "精彩預告", "title_en": "Highlights", "label": false, "bgm": "bright", "cuts": [
-      {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
-      {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
+      {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
+      {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0002", "in": 1.0, "out": 6.0, "title": ["台南", "TAINAN"]}
     ]},
     {"title": "老街散步", "title_en": "Old Street", "bgm": "calm", "cuts": [

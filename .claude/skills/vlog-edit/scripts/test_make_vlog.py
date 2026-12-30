@@ -71,6 +71,7 @@ with tempfile.TemporaryDirectory() as d:
     _, got = m.load(d)
 assert [c.get("note_fade") for c in got] == [None, [400, 0], [0, 400], None]
 assert [bool(c["label"]) for c in got] == [False, True, False, False]  # the title card passes the label on
+assert "}A\\N{" in m.ass(got[0]) and m.ass({**got[0], "title": ["A"]}).rstrip().endswith("}A")  # the small line is optional
 
 # music: neighbours with the same "bgm" share one piece, "none" leaves a gap, and a name that is no style or file is refused
 cuts = [{"chapter": c, "start": c * 600, "frames": 600} for c in range(5)]
@@ -99,6 +100,24 @@ with tempfile.TemporaryDirectory() as d:
     rms = [20 * np.log10(np.sqrt((x[int(a * m.RATE):int(b * m.RATE)] ** 2).mean())) for a, b in ((1, 2.5), (3.2, 3.9))]
     assert 3 < rms[1] - rms[0] < 14, rms
 
+# the sound goes on over a change of clip, also where a clip has nothing left, and is as long as the pictures
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    hiss = (np.random.default_rng(1).normal(0, 2000, (3 * m.RATE, 2))).astype("<i2")
+    cuts, parts = [], []
+    for i, (path, start, left) in enumerate((("a", 0, 1), ("b", 0, 0), ("c", 0, 1), ("c", 2, 1))):
+        cuts.append({"path": path, "in": start, "start": round(i * 2 * m.FPS), "frames": round((i + 1) * 2 * m.FPS) - round(i * 2 * m.FPS)})
+        n = m.sample(cuts[-1]["start"] + cuts[-1]["frames"]) - m.sample(cuts[-1]["start"])
+        parts.append(d / f"{i}.wav")
+        with wave.open(str(parts[-1]), "wb") as w:
+            w.setnchannels(2), w.setsampwidth(2), w.setframerate(m.RATE)
+            w.writeframes(np.roll(hiss, i * 7000, 0)[:n + left * m.JOIN].tobytes())
+    x = np.frombuffer(b"".join(m.joined(cuts, parts)), "<i2").reshape(-1, 2) / 2000
+    assert len(x) == m.sample(cuts[-1]["start"] + cuts[-1]["frames"])
+    level = [np.sqrt((x[i:i + 960] ** 2).mean()) for i in range(m.JOIN, len(x) - m.JOIN - 960, 960)]
+    assert .65 < min(level) and max(level) < 1.45, (min(level), max(level))
+    assert abs(x[:20]).max() < .05 > abs(x[-20:]).max()
+
 # the example that ships with the project loads, and its end card needs nothing but "end_card"
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
@@ -113,4 +132,7 @@ with tempfile.TemporaryDirectory() as d:
     # other cameras: a clip is named by its file name
     (d / "IMG 12.MOV").touch()
     assert [p.name for p in m.find_clip(d, "IMG 12")] == ["IMG 12.MOV"] and m.name({"clip": "IMG 12"}) == "IMG_12"
+# a made video is named by its path from the project folder
+end = m.END_CARD.relative_to(m.ROOT).as_posix()
+assert m.find_clip(Path("."), end) == [m.END_CARD] and m.find_clip(Path("."), "episodes/none.mp4") == []
 print("ok")
