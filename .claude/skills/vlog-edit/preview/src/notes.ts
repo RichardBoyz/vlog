@@ -96,7 +96,7 @@ export const sync = async () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify([...notes.values()]),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout?.(8000),
     });
     if (!reply.ok) throw new Error(String(reply.status));
     for (const note of (await reply.json()) as Note[]) {
