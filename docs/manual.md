@@ -32,8 +32,8 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
   "date": "20260101",
   "chapters": [
     {"title": "精彩預告", "title_en": "Highlights", "label": false, "bgm": "bright", "cuts": [
-      {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
-      {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["本影片有中文、英文字幕，可以開啟 CC 字幕觀看", "Turn on CC for Chinese and English subtitles"]},
+      {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
+      {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0002", "in": 1.0, "out": 6.0, "title": ["台南", "TAINAN"]}
     ]},
     {"title": "老街散步", "title_en": "Old Street", "bgm": "calm", "cuts": [
@@ -71,14 +71,14 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
 
 | 欄位 | 說明 |
 |---|---|
-| `clip` | DJI 影片寫檔名裡的四位數編號，例如 `"0104"`；其他相機寫不含副檔名的檔名，例如 `"IMG_0012"` |
+| `clip` | DJI 影片寫檔名裡的四位數編號，例如 `"0104"`；其他相機寫不含副檔名的檔名，例如 `"IMG_0012"`；自己做的動畫寫從專案資料夾開始的路徑，例如 `"episodes/<集數>/ranking.mp4"`（2026-12-30），重做時要換檔名，不然會沿用舊的 |
 | `in`、`out` | 原始檔的秒數 |
-| `title` | 燒在畫面正中央的片名 [大字, 小字]，用在開場最後一段和分隔日期的片名卡 |
+| `title` | 燒在畫面正中央的片名 [大字, 小字]，小字可以不寫（`["第二天"]`），用在開場最後一段和分隔日期的片名卡 |
 | `note` | 畫面下方的提示 [中文, 英文]；相鄰片段寫一樣的就連續顯示，例如開頭的 CC 字幕提示 |
 | `fade_in`、`fade_out` | 從黑淡入、淡出到黑；整支的頭尾會自動加 |
 | `end_card` | 只寫 `{"end_card": true}`，放在最後一段：黑底播放 7 秒共用結尾動畫，配樂照常 |
 | `zh`、`en` | 這段的字幕，兩個都要有。`span` = 停留幾段（預設 1）。太短讀不完、太長會停止並說明 |
-| `volume` | 環境音增減幾 dB（預設已自動拉齊，突然變大的聲音也會壓低），例如風聲太大用 `-8` |
+| `volume` | 環境音增減幾 dB（預設已自動拉齊，突然變大的聲音也會壓低，換片段時前後兩段重疊 0.3 秒接過去），例如風聲太大用 `-8` |
 | `not_faces` | 誤判的區域 `[[x, y, 寬, 高]]`（0～1 的比例，左上角起算），例如佛像、鹿；可再加起訖秒數（從這一段的開頭算）`[x, y, 寬, 高, 起, 訖]` |
 | `blur` | 手動霧化的區域 `[[x, y, 寬, 高]]`，可加起訖秒數（從這段開頭算）`[x, y, 寬, 高, 0, 1.5]` |
 | `blur_path` | 會移動的手動霧化 `[[寬, 高, [秒, 中心x, 中心y], [秒, 中心x, 中心y], …]]`，兩點之間等速移動 |
