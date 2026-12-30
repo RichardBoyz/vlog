@@ -7,6 +7,15 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Plain old syntax: a browser that cannot run the page says why instead of staying blank.
+      addEventListener("error", function (event) {
+        setTimeout(function () {
+          var root = document.getElementById("root");
+          if (!root.firstChild) root.innerText = "這個瀏覽器打不開預覽頁，請把這個畫面截圖傳過來。\n" + event.message + "\n" + navigator.userAgent;
+        });
+      });
+    </script>
     <script id="data" type="application/json">@DATA@</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
