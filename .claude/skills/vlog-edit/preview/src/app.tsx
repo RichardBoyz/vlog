@@ -1,4 +1,4 @@
-import { Film, MessageSquarePlus } from "lucide-react";
+import { Film } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -9,10 +9,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { chapterAt, clock, data, type Episode } from "./data";
 import { NoteList } from "./note-list";
-import { add, sync, useNotes } from "./notes";
+import { add, KIND_LIST, kindOf, KINDS, sync, useNotes, type Kind, type Note } from "./notes";
 import { Track } from "./track";
 
 const SUBTITLES = { "zh-TW": "中文", en: "English", both: "雙語", off: "關閉" };
+const MISSING = Object.entries(KINDS).filter((kind) => !KIND_LIST.some(([known]) => known === kind[0]));
 const PANELS = { notes: "意見", chapters: "章節", about: "標題說明" };
 
 const shortTitle = ({ title }: { title: string }) => title.split(/[｜|]/)[0].trim();
@@ -106,8 +107,22 @@ export function App() {
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [broken, setBroken] = useState(false);
+  const [selected, setSelected] = useState("");
   const { notes } = useNotes();
+  const last = useRef(-1); // where the film was at the previous tick
+  const scrolled = useRef(-Infinity);
 
+  useEffect(() => {
+    const mark = () => {
+      scrolled.current = performance.now();
+    };
+    window.addEventListener("wheel", mark, { passive: true });
+    window.addEventListener("touchmove", mark, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", mark);
+      window.removeEventListener("touchmove", mark);
+    };
+  }, []);
   useEffect(() => {
     for (const [lang, cues] of Object.entries(data.subtitles)) {
       const track = video.current!.addTextTrack("subtitles", SUBTITLES[lang as keyof typeof SUBTITLES], lang === "both" ? "zh-TW" : lang);
@@ -123,22 +138,51 @@ export function App() {
     video.current!.currentTime = at;
   };
   const play = () => void video.current!.play();
-  const addNote = useCallback(async () => {
+  const openNote = (note: Note) => {
+    video.current!.pause();
+    seek(note.at);
+    flushSync(() => {
+      setPanel("notes");
+      setSelected(note.id);
+    });
+    document.getElementById(note.id)?.closest("li")?.scrollIntoView({ block: "nearest" });
+  };
+  // The note the playing film reaches is marked and brought into view, unless the user is busy with the notes.
+  const follow = ({ currentTime, paused, seeking }: HTMLVideoElement) => {
+    const from = last.current;
+    last.current = currentTime;
+    if (paused || seeking || document.querySelector("textarea:focus, [role=listbox], [role=alertdialog]")) return;
+    const reached = notes.filter(({ at }) => at > from && at <= currentTime).sort((a, b) => a.at - b.at);
+    if (!reached.length) return;
+    const { id } = reached.at(-1)!;
+    setSelected(id);
+    // On a phone held sideways the film is not pinned, so scrolling would take it off the screen.
+    if (performance.now() - scrolled.current < 4000 || !matchMedia("(min-width: 64rem), (orientation: portrait)").matches) return;
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    document.getElementById(id)?.closest("li")?.scrollIntoView({ block: "nearest", behavior });
+  };
+  const addNote = useCallback(async (kind?: Kind) => {
     video.current!.pause();
     if (document.fullscreenElement) await document.exitFullscreen();
     let id = "";
     flushSync(() => {
       setPanel("notes");
-      id = add(video.current!.currentTime);
+      id = add(video.current!.currentTime, kind);
+      setSelected(id);
     });
-    document.getElementById(id)?.focus();
+    const box = document.getElementById(id)!;
+    if (kind !== "cut") return box.focus();
+    // nothing to write: no keyboard on a phone, and the space bar plays on
+    box.closest("li")!.scrollIntoView({ block: "nearest" });
+    video.current!.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
-      if (event.code !== "KeyN" || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      const button = event.code === "KeyN" ? KIND_LIST.at(-1) : KIND_LIST[Number(event.key) - 1];
+      if (!button || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
       if ((event.target as Element).closest("textarea, [role=listbox], [role=alertdialog]")) return;
       event.preventDefault();
-      addNote();
+      addNote(kindOf(button[0]));
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
@@ -146,7 +190,7 @@ export function App() {
 
   const now = data.chapters[chapterAt(time)];
   return (
-    <div className="lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)]">
+    <div className="max-lg:pb-16 lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_minmax(0,1fr)]">
       <h1 className="sr-only">預覽：{data.title}</h1>
       <header className="flex min-w-0 px-2 py-1.5 lg:col-span-2">
         <EpisodeSelect pause={() => video.current!.pause()} />
@@ -161,15 +205,26 @@ export function App() {
           preload="metadata"
           src={`final.mp4?v=${data.version}`}
           poster="thumbnail.jpg"
-          className="sticky top-0 z-10 aspect-video w-full bg-black lg:static lg:max-h-[calc(100dvh-15rem)]"
+          className="top-0 z-10 aspect-video portrait:sticky w-full bg-black lg:static lg:max-h-[calc(100dvh-15rem)]"
           onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
-          onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-          onSeeking={(event) => setTime(event.currentTarget.currentTime)}
+          onTimeUpdate={(event) => {
+            setTime(event.currentTarget.currentTime);
+            follow(event.currentTarget);
+          }}
+          onSeeking={(event) => {
+            setTime(event.currentTarget.currentTime);
+            last.current = event.currentTarget.currentTime;
+          }}
           // Without this the phone keeps the keyboard's focus in the note and scrolls back to it.
           onPlay={() => document.activeElement?.matches("textarea") && (document.activeElement as HTMLElement).blur()}
           onError={() => setBroken(true)}
         />
         <div className="grid gap-3 py-3 lg:py-0">
+          {MISSING.length > 0 && (
+            <p role="alert" className="px-4 font-bold lg:px-0">
+              預覽有更新。請關掉電腦上的黑色視窗，再開一次，就能用{MISSING.map(([, { label }]) => `「${label}」`)}。
+            </p>
+          )}
           {broken && (
             <p role="alert" className="px-4 font-bold text-destructive lg:px-0">
               影片打不開。請確認電腦上的預覽視窗還開著，再重新整理這一頁。
@@ -183,15 +238,21 @@ export function App() {
                 {now.en}
               </span>
             </p>
-            <Button className="h-11 gap-2 px-5 text-base font-bold max-lg:w-full" onClick={addNote} aria-keyshortcuts="N">
-              <MessageSquarePlus className="size-5" />
-              <span>
-                在 <time>{clock(time)}</time> 加意見
-              </span>
-              <kbd className="border border-current px-1.5 font-sans text-xs font-medium max-lg:hidden">N</kbd>
-            </Button>
+            <div
+              role="group"
+              aria-label="加意見"
+              className="flex items-center gap-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:bg-background max-lg:p-2"
+            >
+              <time className="shrink-0 px-1 text-base font-bold max-sm:hidden lg:hidden">{clock(time)}</time>
+              {KIND_LIST.map(([kind, { label }], i) => (
+                <Button key={kind} className="h-11 gap-2 px-3 text-base font-bold max-lg:flex-1 max-sm:px-0" onClick={() => addNote(kindOf(kind))} aria-keyshortcuts={`${i + 1}`}>
+                  {label}
+                  <kbd className="border border-current px-1.5 font-sans text-xs font-medium max-lg:hidden">{i + 1}</kbd>
+                </Button>
+              ))}
+            </div>
           </div>
-          <Track duration={duration} time={time} notes={notes} seek={seek} />
+          <Track duration={duration} time={time} notes={notes} selected={selected} seek={seek} open={openNote} />
           <div className="flex items-center gap-3 px-4 lg:px-0">
             <span id="subtitles" className="shrink-0 text-sm font-bold">
               字幕
@@ -217,7 +278,7 @@ export function App() {
           ))}
         </TabsList>
         <TabsContent value="notes" className="overflow-y-auto px-4 py-4 lg:px-0">
-          <NoteList seek={seek} play={play} />
+          <NoteList selected={selected} open={openNote} play={play} />
         </TabsContent>
         <TabsContent value="chapters" className="overflow-y-auto pb-6">
           <Chapters

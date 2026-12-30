@@ -12,10 +12,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 import { chapterAt, clock, data } from "./data";
-import { copyAll, edit, remove, useNotes, type Note } from "./notes";
+import { copyAll, edit, KIND_LIST, kindOf, KINDS, remove, subtitleOf, useNotes, type Note } from "./notes";
 
 const STATUS = {
   saving: [LoaderCircle, "儲存中"],
@@ -23,7 +24,7 @@ const STATUS = {
   offline: [CloudOff, "連不到電腦，先存在這台裝置，連上後會補存"],
 } as const;
 
-export function NoteList({ seek, play }: { seek: (at: number) => void; play: () => void }) {
+export function NoteList({ selected, open, play }: { selected: string; open: (note: Note) => void; play: () => void }) {
   const { notes, status, stored } = useNotes();
   const [deleting, setDeleting] = useState<Note[]>([]);
   const [copied, setCopied] = useState("");
@@ -52,16 +53,36 @@ export function NoteList({ seek, play }: { seek: (at: number) => void; play: () 
       {!notes.length && (
         <div className="grid gap-1 py-6 text-base">
           <p className="font-title text-lg font-bold">還沒有意見</p>
-          <p className="text-muted-foreground">看到想改的地方就按「加意見」，影片會停在那一刻等你寫。寫完按播放繼續。</p>
+          <p className="text-muted-foreground">看到想改的地方就按一顆按鈕，影片會停在那一刻等你寫，寫完按播放繼續。「刪整段」按了就記好，不用寫。</p>
         </div>
       )}
-      <ol className="grid gap-3">
+      <ol className="grid gap-3 px-0.5">
         {notes.map((note) => (
-          <li key={note.id} className="grid grid-cols-[1fr_auto] border-l-4 border-primary bg-card">
-            <Button variant="ghost" className="h-11 min-w-0 justify-start rounded-none px-3 text-base" onClick={() => seek(note.at)}>
+          <li
+            key={note.id}
+            className={`grid scroll-my-3 grid-cols-[1fr_auto_auto] border-l-4 border-primary bg-card ${note.id === selected ? "outline-2 outline-foreground" : ""}`}
+          >
+            <Button variant="ghost" className="h-11 min-w-0 justify-start rounded-none px-3 text-base" onClick={() => open(note)}>
               <time className="font-bold">{clock(note.at)}</time>
               <span className="truncate font-normal text-muted-foreground">{data.chapters[chapterAt(note.at)].zh}</span>
             </Button>
+            {data.kinds && (
+              <Select value={note.kind ?? "other"} onValueChange={(kind) => edit([note.id], { kind: kindOf(kind) })}>
+                <SelectTrigger
+                  aria-label={`${clock(note.at)} 意見的類別`}
+                  className="rounded-none border-transparent px-2 font-medium hover:bg-muted data-[size=default]:h-11 dark:bg-transparent"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper" align="end">
+                  {KIND_LIST.map(([kind, { label }]) => (
+                    <SelectItem key={kind} value={kind} className="min-h-11 text-base">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Button
               variant="ghost"
               className="size-11 rounded-none text-muted-foreground"
@@ -70,12 +91,17 @@ export function NoteList({ seek, play }: { seek: (at: number) => void; play: () 
             >
               <X />
             </Button>
+            {note.kind === "edit" && (
+              <p className="col-span-3 px-3 pb-2 whitespace-pre-line text-muted-foreground">
+                {subtitleOf(note) ? `原本：${subtitleOf(note)}` : "這一刻沒有字幕，請寫要改哪一句"}
+              </p>
+            )}
             <Textarea
               id={note.id}
               value={note.text}
-              placeholder="這裡要怎麼改？"
+              placeholder={KINDS[note.kind ?? "other"].ask}
               aria-label={`${clock(note.at)} 的意見`}
-              className="col-span-2 min-h-20 rounded-none border-0 bg-transparent px-3 pt-0 pb-3 text-base focus-visible:ring-2 focus-visible:ring-ring md:text-base dark:bg-transparent"
+              className={`col-span-3 ${note.kind === "cut" ? "min-h-11" : "min-h-20"} rounded-none border-0 bg-transparent px-3 pt-0 pb-3 text-base focus-visible:ring-2 focus-visible:ring-ring md:text-base dark:bg-transparent`}
               onChange={(event) => change(note.id, event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) play();

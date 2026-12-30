@@ -57,6 +57,12 @@
   * {
     @apply border-border;
   }
+  /* on a phone a note being written stays clear of the film above and the button below */
+  @media (width < 64rem) and (orientation: portrait) {
+    html {
+      scroll-padding: calc(56.25vw + 3.5rem) 0 5rem;
+    }
+  }
   body {
     @apply bg-background font-sans text-foreground;
   }
