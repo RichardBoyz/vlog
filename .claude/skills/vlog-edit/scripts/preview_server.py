@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the previews of all episodes to this computer and, over Tailscale, to the owner's phone.
+"""Serve the previews of all episodes to this computer and to the owner's phone, over the home Wi-Fi or Tailscale.
 
 Usage: uv run .claude/skills/vlog-edit/scripts/preview_server.py   (開啟預覽.cmd does this)
 Each episode is at /<folder>/ and keeps its notes in its own 意見.json.
@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from preview_page import episodes, page, phone_film
+from preview_page import KINDS, episodes, page, phone_film, up_to_date
 
 EPISODES = Path(__file__).resolve().parents[4] / "episodes"
 PORT = 8765  # fixed: the browser keeps unsent notes per address
@@ -33,7 +33,10 @@ LOCAL = ("localhost", "127.0.0.1")
 def clean(note):
     if not isinstance(note, dict) or not all(isinstance(note.get(k), kind) for k, kind in FIELDS.items()):
         raise ValueError("not a note")
-    return {k: note[k] for k in FIELDS} | ({"deleted": True} if note.get("deleted") else {})
+    extra = {"deleted": True} if note.get("deleted") else {}
+    if note.get("kind") in KINDS:
+        extra["kind"] = note["kind"]
+    return {k: note[k] for k in FIELDS} | extra
 
 
 def merge(path, sent):
@@ -72,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
     def host(self):
         """Name the page was opened with, None for a name that is not ours: another website may point its own name here."""
         name = self.headers.get("Host", "").rsplit(":", 1)[0].lower()
-        ours = name in (*LOCAL, socket.gethostname().lower()) or name.endswith(".ts.net")
+        ours = name in (*LOCAL, self.server.server_address[0], socket.gethostname().lower()) or name.endswith(".ts.net")
         return name if ours else None
 
     def where(self):
@@ -94,8 +97,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404)
         if not slash:
             return self.reply(302, Location=f"/{quote(ep.name)}/")
-        film = ep / "final.mp4" if host in LOCAL else phone_film(ep)
+        film = ep / "final.mp4" if host in LOCAL and up_to_date(ep) else phone_film(ep)
         if not file:
+            if not phone_film(ep):
+                return self.say(404, "這一集還沒有可以看的影片。")
             try:
                 body = page(ep).encode()
             except (OSError, ValueError, KeyError) as error:
@@ -163,9 +168,9 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # on Windows reuse would let two servers share the port
     daemon_threads = True
 
-    def __init__(self, root, port=PORT):
+    def __init__(self, root, port=PORT, address="127.0.0.1"):
         self.root = root
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__((address, port), Handler)
 
     def handle_error(self, request, client_address):
         # the player drops a request on every jump, and a phone on every change of network
@@ -173,11 +178,31 @@ class Server(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
+def home_address():
+    """This computer's address on a network Windows calls private, None on any other: the preview has no password."""
+    ask = "(Get-NetIPConfiguration | ? { $_.IPv4DefaultGateway -and $_.NetProfile.NetworkCategory -eq 'Private' }).IPv4Address.IPAddress"
+    found = subprocess.run(["powershell", "-NoProfile", "-Command", ask], capture_output=True, text=True).stdout.split()
+    return found[0] if found else None
+
+
+def share_at_home():
+    """Listens on the home address only, so on another network the same window is not reachable."""
+    address = home_address()
+    if not address:
+        return print("家裡 Wi-Fi：沒有開放，因為 Windows 把現在的網路當成公用網路。在家的話，請把它改成「私人網路」再重開這個視窗。\n")
+    try:
+        server = Server(EPISODES, address=address)
+    except OSError as error:
+        return print(f"家裡 Wi-Fi：沒有開成功（{error}）。\n")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"手機在家裡 Wi-Fi：http://{address}:{PORT}/\n")
+
+
 def share():
     """Runs until the window closes: without --bg Tailscale stops sharing by itself."""
     exe = TAILSCALE / "tailscale.exe"
     if not exe.exists():
-        return print("這台電腦沒有安裝 Tailscale，只能在電腦上看。")
+        return print("這台電腦沒有安裝 Tailscale，手機在外面看不到。")
     connected = lambda: subprocess.run([exe, "status"], capture_output=True).returncode == 0
     if not connected():
         print("正在連上 Tailscale…")
@@ -187,8 +212,8 @@ def share():
             if connected():
                 break
         else:
-            return print("連不上 Tailscale，手機看不到。請打開 Tailscale 確認有登入，再重開這個視窗。")
-    print("手機開著 Tailscale，用瀏覽器打開下面的網址：\n", flush=True)
+            return print("連不上 Tailscale，手機在外面看不到。請打開 Tailscale 確認有登入，再重開這個視窗。")
+    print("手機在外面：開著 Tailscale，用瀏覽器打開下面的網址：\n", flush=True)
     subprocess.run([exe, "serve", "--http=80", f"http://127.0.0.1:{PORT}"])
     print("\n手機分享沒有開成功或已停止。如果還開著舊的「手機分享」視窗，請先關掉它，再重開這個視窗。")
 
@@ -204,6 +229,7 @@ if __name__ == "__main__":
     print(f"電腦：http://localhost:{PORT}/\n看完把這個視窗關掉，電腦和手機的預覽都會停止。\n")
     webbrowser.open(f"http://localhost:{PORT}/")
     try:
+        share_at_home()
         share()
         threading.Event().wait()
     except KeyboardInterrupt:

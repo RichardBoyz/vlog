@@ -12,6 +12,7 @@ export const data: {
   subtitles: Record<"zh-TW" | "en" | "both", Cue[]>;
   chapters: Chapter[];
   episodes: Episode[];
+  kinds?: string[]; // missing when the preview window was opened before this page was updated
 } = JSON.parse(document.getElementById("data")!.textContent!);
 
 const two = (n: number) => String(Math.floor(n)).padStart(2, "0");

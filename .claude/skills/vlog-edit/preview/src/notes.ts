@@ -12,7 +12,21 @@ export type Note = {
   added: number;
   changed: number;
   deleted?: boolean;
+  kind?: Kind;
 };
+export type Kind = "add" | "edit" | "cut" | "trim";
+export const KINDS: Record<Kind | "other", { label: string; ask: string }> = {
+  add: { label: "加字幕", ask: "要加的字幕" },
+  edit: { label: "改字幕", ask: "改成什麼？" },
+  cut: { label: "刪整段", ask: "整段刪掉，可以不寫" },
+  trim: { label: "刪部分", ask: "要刪哪一部分？" },
+  other: { label: "其他", ask: "這裡要怎麼改？" },
+};
+/** What the running preview window can save. */
+export const KIND_LIST = Object.entries(KINDS).filter(([kind]) => kind === "other" || data.kinds?.includes(kind));
+export const kindOf = (kind: string) => (kind === "other" ? undefined : (kind as Kind));
+/** The subtitle that was showing when the note was made. */
+export const subtitleOf = ({ where }: Note) => where.match(/字幕「([\s\S]*)」$/)?.[1];
 type Status = "saving" | "saved" | "offline";
 
 // Notes are kept in this browser on every keystroke, and merged with the file on the computer by sync().
@@ -53,9 +67,10 @@ const newNote = (at: number, text = "", added = Date.now()): Note => {
 };
 
 try {
-  // notes from before syncing have only a time and a text
+  // Notes from before syncing have only a time and a text. The time names them, so a copy that already is
+  // on the computer is not added twice, and it wins because it changed later.
   (JSON.parse(localStorage.getItem(key) ?? "[]") as Note[])
-    .map((note, i) => (note.id ? note : newNote(note.at, note.text, Date.now() + i)))
+    .map((note, i) => (note.id ? note : { ...newNote(note.at, note.text, Date.now() + i), id: `old-${Math.floor(note.at * 10)}`, changed: 1 }))
     .forEach((note) => notes.set(note.id, note));
 } catch {
   stored = false;
@@ -110,8 +125,8 @@ export const edit = (ids: string[], fields: Partial<Note>) => {
   later(400);
 };
 export const remove = (ids: string[]) => edit(ids, { text: "", deleted: true });
-export const add = (at: number) => {
-  const note = newNote(at);
+export const add = (at: number, kind?: Kind) => {
+  const note = { ...newNote(at), kind };
   notes.set(note.id, note);
   edit([note.id], {});
   return note.id;
@@ -121,14 +136,14 @@ document.addEventListener("visibilitychange", sync);
 publish();
 sync();
 
-const written = () => shown.filter(({ text }) => text.trim()).sort((a, b) => a.at - b.at);
+const written = () => shown.filter(({ text, kind }) => text.trim() || kind === "cut").sort((a, b) => a.at - b.at);
 const asText = () =>
   [
     `# 修改意見：${data.title}`,
     "",
     `集數：episodes/${data.episode}`,
     "",
-    ...written().map(({ clock, where, text }) => `- ${clock}（${where}）：${text.trim().replaceAll("\n", "\n  ")}`),
+    ...written().map(({ clock, where, text, kind }) => `- ${clock}（${where}）${kind ? `【${KINDS[kind].label}】` : ""}${text.trim() && `：${text.trim().replaceAll("\n", "\n  ")}`}`),
     "",
   ].join("\n");
 /** Returns how many notes were copied. */
