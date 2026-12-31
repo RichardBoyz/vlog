@@ -16,7 +16,7 @@
 | 項目 | 說明 |
 |---|---|
 | Windows 10 / 11 | 只在 Windows 11 測試過。字型用系統內建的微軟正黑體 |
-| 支援 Vulkan 的顯示卡 | 近幾年的 NVIDIA、AMD、Intel 內顯通常都可以，請先更新驅動程式。只在 NVIDIA 上實測過 |
+| 支援 Vulkan 的顯示卡 | 近幾年的 NVIDIA、AMD、Intel 內顯通常都可以，請先更新驅動程式。只在 NVIDIA 上實測過；有 NVIDIA 時找人臉快很多，約需 5 GB 顯示卡記憶體 |
 | 硬碟空間 | 每 1 分鐘成片約 0.5 GB，剪輯時的暫存檔另外要約 1.5 GB |
 | [Git](https://git-scm.com)、[ffmpeg](https://ffmpeg.org) 完整版、[uv](https://docs.astral.sh/uv/) | 下面有安裝指令。Python 和套件由 uv 自動準備 |
 

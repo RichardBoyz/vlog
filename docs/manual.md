@@ -79,6 +79,7 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
 | `end_card` | 只寫 `{"end_card": true}`，放在最後一段：黑底播放 7 秒共用結尾動畫，配樂照常 |
 | `zh`、`en` | 這段的字幕，兩個都要有。`span` = 停留幾段（預設 1）。太短讀不完、太長會停止並說明 |
 | `volume` | 環境音增減幾 dB（預設已自動拉齊，突然變大的聲音也會壓低，換片段時前後兩段重疊 0.3 秒接過去），例如風聲太大用 `-8` |
+| `sound` | 這段的現場聲改用另一支影片的，寫 `[編號, 秒數]`，例如 `["0204", 20]` = 從 0204 的第 20 秒開始。慢動作影片沒有聲音，一定要寫，挑同一個地方拍的 (2026-12-31) |
 | `not_faces` | 誤判的區域 `[[x, y, 寬, 高]]`（0～1 的比例，左上角起算），例如佛像、鹿；可再加起訖秒數（從這一段的開頭算）`[x, y, 寬, 高, 起, 訖]` |
 | `blur` | 手動霧化的區域 `[[x, y, 寬, 高]]`，可加起訖秒數（從這段開頭算）`[x, y, 寬, 高, 0, 1.5]` |
 | `blur_path` | 會移動的手動霧化 `[[寬, 高, [秒, 中心x, 中心y], [秒, 中心x, 中心y], …]]`，兩點之間等速移動 |
@@ -102,6 +103,8 @@ uv run .claude/skills/vlog-edit/scripts/make_vlog.py episodes/<集數>
 - 算好的片段存在 `_work/`，沒改過的會沿用。影片定案後可以刪掉整個 `_work/` 省空間，下次會重新計算
 - 中途關掉也沒關係，再執行一次會接著做，也不會留下壞掉的 `final.mp4`
 - 完成時會自動檢查解析度、幀率、長度和音量，但**不會檢查人臉有沒有遮好**
+- 有 NVIDIA 顯示卡時，找人臉、讀影片和調色都用它，不會用到內顯（2027-01-01）。找人臉的結果和用處理器算的一樣，但快很多；沒有 NVIDIA（或不是 Windows）就用處理器。成片的壓縮一律用處理器
+- 開始時會顯示 `finding faces on NVIDIA …` 或 `on the processor`，看得出這次用哪一個
 
 ## 人臉沒遮好
 
@@ -218,10 +221,12 @@ node .claude/skills/vlog-edit/endcard/render.mjs .claude/skills/vlog-edit/endcar
 | 找不到 `uv`、`git`，或 `ffmpeg or ffprobe not found` | 安裝後要關掉 PowerShell 重新打開 |
 | `this ffmpeg has no libplacebo filter` | 安裝的是精簡版，改裝完整版：`winget install Gyan.FFmpeg` |
 | `no Vulkan graphics device` | 更新顯示卡驅動程式 |
+| 有 NVIDIA 顯示卡，找人臉卻卡住很慢 | 顯示卡記憶體不夠（約需 5 GB）：先關掉 ComfyUI、遊戲等也在用顯示卡的程式，再執行一次 |
 | `source folder not found` | `edit.json` 的 `source` 路徑不對 |
 | `0 files match` | 找不到這個編號：檢查 `clip`、`date` 和素材資料夾 |
 | `2 files match` | 有兩支影片編號相同，加上 `date` |
 | `is not inside the clip` | `in`、`out` 超出影片長度，或片段太短（至少約 0.4 秒） |
+| `has no sound` | 這支影片沒有聲音（通常是慢動作），在那個片段加上 `sound` |
 | `is too short to read` | 字幕停留時間不夠：縮短文字、拉長片段，或用 `span` 跨到下一段 |
 | `JSONDecodeError` | `edit.json` 格式有錯，常見是多或少一個逗號、引號。訊息裡有行號 |
 | 剪到一半失敗 | 直接再執行一次；同一個片段一直失敗，就把 `out` 縮短 0.1 秒 |

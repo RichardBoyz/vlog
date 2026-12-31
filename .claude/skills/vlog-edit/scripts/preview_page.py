@@ -34,10 +34,16 @@ def up_to_date(ep):
 def make_phone_film(ep):
     out = ep / "_phone"
     part = out / "part.mp4"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats", "-y", "-hwaccel", "auto", "-i", ep / "final.mp4",
-                    "-vf", "scale=1920:1080,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                    "-maxrate", "8M", "-bufsize", "16M", "-g", "120", "-c:a", "aac", "-b:a", "160k",
-                    "-movflags", "+faststart", part], check=True)
+    # an NVIDIA card reads and shrinks the film; without one, ffmpeg stops at once and the processor does it
+    nvidia = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], "scale_cuda=1920:1080:format=yuv420p,hwdownload,format=yuv420p"
+    for read, shrink in (nvidia, ([], "scale=1920:1080,format=yuv420p")):
+        done = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-stats", "-y", *read, "-i", ep / "final.mp4",
+                               "-vf", shrink, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                               "-maxrate", "8M", "-bufsize", "16M", "-g", "120", "-c:a", "aac", "-b:a", "160k",
+                               "-movflags", "+faststart", part])
+        if not done.returncode:
+            break
+    done.check_returncode()
     part.replace(out / "final.mp4")
 
 
