@@ -271,6 +271,7 @@ def render(cut, work):
     graph += f";[v]{','.join(tail + ['format=yuv420p'])}[out]"
     part = work / f"{out.stem}.part.mp4"
     cmd = ["ffmpeg", "-v", "error", "-y", "-init_hw_device", gpu(), "-filter_hw_device", "vk",
+           *(["-hwaccel", "cuda"] if faces.yunet.nvidia()[0] else []),
            *(["-i", str(END_CARD)] if cut.get("end_card") else ["-ss", f"{cut['in']:.4f}", "-i", str(cut["path"])])]
     if blur:
         cmd += ["-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{faces.MASK_W}x{faces.MASK_H * len(faces.LEVELS)}", "-r", faces.FPS, "-i", "-"]
