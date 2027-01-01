@@ -5,6 +5,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import yunet
+
 MODEL = Path(__file__).resolve().parents[1] / "models" / "face_detection_yunet_2023mar.onnx"
 FPS = "60000/1001"
 FULL_W, FULL_H = 3840, 2160
@@ -27,12 +29,13 @@ def detect(clip, start, frames):
     """[(frame, x, y, w, h, score)] in 0..1 picture units."""
     cv2.setNumThreads(4)
     cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)  # it warns about each model it loads
-    big = cv2.FaceDetectorYN.create(str(MODEL), "", (DET_W, DET_H), 0.5, 0.3, 5000)
-    full = cv2.FaceDetectorYN.create(str(MODEL), "", (FULL_W, FULL_H), 0.5, 0.3, 5000)
-    mid = cv2.FaceDetectorYN.create(str(MODEL), "", (MID_W, MID_H), 0.5, 0.3, 5000)
+    big = yunet.detector(MODEL, (DET_W, DET_H), 0.5, 0.3, 5000)
+    full = yunet.detector(MODEL, (FULL_W, FULL_H), 0.5, 0.3, 5000)
+    mid = yunet.detector(MODEL, (MID_W, MID_H), 0.5, 0.3, 5000)
     # close-up faces are too large for the other passes, so look at a small copy as well
-    small = cv2.FaceDetectorYN.create(str(MODEL), "", (640, 360), 0.6, 0.3, 5000)
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.4f}", "-i", str(clip), "-map", "0:v:0", "-vf",
+    small = yunet.detector(MODEL, (640, 360), 0.6, 0.3, 5000)
+    cmd = ["ffmpeg", "-v", "error", *(["-hwaccel", "cuda"] if yunet.nvidia()[0] else []),
+           "-ss", f"{start:.4f}", "-i", str(clip), "-map", "0:v:0", "-vf",
            f"fps={FPS},trim=end_frame={frames},select=not(mod(n\\,{STEP})),scale={FULL_W}:{FULL_H}:flags=area,format=bgr24",
            "-fps_mode", "passthrough", "-f", "rawvideo", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)

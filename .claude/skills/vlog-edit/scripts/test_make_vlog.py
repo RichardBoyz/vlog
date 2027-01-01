@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.12"
-# dependencies = ["opencv-python-headless>=4.10", "numpy"]
+# requires-python = ">=3.12,<3.14"  # onnxruntime-directml has no build for 3.14 yet
+# dependencies = ["opencv-python-headless>=4.10", "numpy", "onnx>=1.17; sys_platform == 'win32'", "onnxruntime-directml>=1.24; sys_platform == 'win32'"]
 # ///
 """uv run test_make_vlog.py"""
 import json
@@ -10,8 +10,11 @@ from pathlib import Path
 
 import numpy as np
 
+import cv2
+
 import make_vlog as m
 import faces
+import yunet
 
 # a face missed for a few frames stays covered, and is covered before it is first and after it is last seen
 seen = [(n, 0.1 + n / 1000, 0.5, 0.02, 0.03, 0.9) for n in (20, 22, 24, 40, 42)]
@@ -67,11 +70,30 @@ with tempfile.TemporaryDirectory() as d:
     cut = lambda n, **k: {"clip": f"000{n}", "in": 0, "out": 2, **k}
     (d / "edit.json").write_text(json.dumps({"source": str(d), "chapters": [
         {"title": "t", "title_en": "t", "bgm": "none", "cuts": [cut(1, **card), cut(2, **note), cut(3, **note), cut(4)]}]}), encoding="utf-8")
-    m.probe = lambda path: 10
+    m.probe = lambda path: (10, True)
     _, got = m.load(d)
 assert [c.get("note_fade") for c in got] == [None, [400, 0], [0, 400], None]
 assert [bool(c["label"]) for c in got] == [False, True, False, False]  # the title card passes the label on
 assert "}A\\N{" in m.ass(got[0]) and m.ass({**got[0], "title": ["A"]}).rstrip().endswith("}A")  # the small line is optional
+
+# a slow-motion clip has no sound: it must name another clip's, and an end card after it takes the same
+with tempfile.TemporaryDirectory() as d:
+    d = Path(d)
+    for n in (1, 2):
+        (d / f"DJI_20260101000000_000{n}_D.MP4").touch()
+    m.probe = lambda path: (10, "_0001_" in path.name)
+    def load(**k):
+        (d / "edit.json").write_text(json.dumps({"source": str(d), "chapters": [
+            {"title": "t", "title_en": "t", "bgm": "none", "cuts": [{"clip": "0002", "in": 0, "out": 2, **k}, {"end_card": True}]}]}), encoding="utf-8")
+        return m.load(d)[1]
+    assert [(c["sound"][0].name, c["sound"][1]) for c in load(sound=["0001", 3])] == [("DJI_20260101000000_0001_D.MP4", 3)] * 2
+    for bad in ({}, {"sound": ["0002", 0]}, {"sound": ["0001", 9.5]}):
+        try:
+            load(**bad)
+        except SystemExit as e:
+            assert "sound" in str(e)
+        else:
+            raise AssertionError(f"accepted {bad}")
 
 # music: neighbours with the same "bgm" share one piece, "none" leaves a gap, and a name that is no style or file is refused
 cuts = [{"chapter": c, "start": c * 600, "frames": 600} for c in range(5)]
@@ -125,7 +147,7 @@ with tempfile.TemporaryDirectory() as d:
     for clip in {c["clip"] for ch in example["chapters"] for c in ch["cuts"] if "clip" in c}:
         (d / f"DJI_{example['date']}000000_{clip}_D.MP4").touch()
     (d / "edit.json").write_text(json.dumps({**example, "source": str(d)}), encoding="utf-8")
-    m.probe = lambda path: 60
+    m.probe = lambda path: (60, True)
     _, got = m.load(d)
     m.subtitles(got)
     assert got[-1]["end_card"] and got[-1]["frames"] == 420 and got[-1]["volume"] == -60
@@ -135,4 +157,12 @@ with tempfile.TemporaryDirectory() as d:
 # a made video is named by its path from the project folder
 end = m.END_CARD.relative_to(m.ROOT).as_posix()
 assert m.find_clip(Path("."), end) == [m.END_CARD] and m.find_clip(Path("."), "episodes/none.mp4") == []
+# an NVIDIA card finds the same as the processor. There is no photo in the project, so compare weak guesses in made-up blobs
+if yunet.nvidia()[0]:
+    img = cv2.resize(np.random.default_rng(1).integers(0, 256, (45, 80, 3), np.uint8), (1920, 1080), interpolation=cv2.INTER_CUBIC)
+    for size in ((1920, 1080), (640, 360)):
+        cpu = cv2.FaceDetectorYN.create(str(faces.MODEL), "", size, 0.02, 0.3, 5000).detect(cv2.resize(img, size))[1]
+        card = yunet.detector(faces.MODEL, size, 0.02, 0.3, 5000).detect(cv2.resize(img, size))[1]
+        assert len(cpu) == len(card) > 3, (len(cpu), len(card))
+        assert np.abs(cpu[:, :4] - card[:, :4]).max() < 0.5 and np.abs(cpu[:, 14] - card[:, 14]).max() < 0.01
 print("ok")

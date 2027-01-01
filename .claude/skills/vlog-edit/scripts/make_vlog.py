@@ -1,6 +1,6 @@
 # /// script
-# requires-python = ">=3.12"
-# dependencies = ["opencv-python-headless>=4.10", "numpy"]
+# requires-python = ">=3.12,<3.14"  # onnxruntime-directml has no build for 3.14 yet
+# dependencies = ["opencv-python-headless>=4.10", "numpy", "onnx>=1.17; sys_platform == 'win32'", "onnxruntime-directml>=1.24; sys_platform == 'win32'"]
 # ///
 """Cut one vlog episode from its edit.json: 4K60 SDR, faces blurred, original music, zh-TW and en SRT.
 
@@ -27,6 +27,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bgm
 import faces
+import yunet
 
 FPS = 60000 / 1001
 RATE = 48000
@@ -69,15 +70,18 @@ def find_clip(src, clip, date=""):
         p for p in src.glob("*") if p.stem == clip and p.suffix.lower() in (".mp4", ".mov", ".mkv", ".m4v")]
 
 
+@cache
 def probe(path):
-    p = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "csv=p=0", path])
-    return float(p.stdout)  # of the picture: the sound can run a little longer
+    """(seconds of the picture, has sound): the sound can run a little longer, and slow motion has none."""
+    streams = json.loads(run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "json", path]).stdout)["streams"]
+    return (float(next(s for s in streams if s["codec_type"] == "video")["duration"]),
+            any(s["codec_type"] == "audio" for s in streams))
 
 
 def load(ep):
     """edit.json as a flat list of cuts, each with its chapter, frame count and position on the timeline."""
     edit = json.loads((ep / "edit.json").read_text(encoding="utf-8-sig"))
-    src, cuts, errors, at, clip = Path(edit["source"]), [], [], 0, None
+    src, cuts, errors, at, last = Path(edit["source"]), [], [], 0, {}
     if not src.is_dir():
         sys.exit(f"edit.json: source folder not found: {src}")
     for c, chapter in enumerate(edit["chapters"]):
@@ -87,16 +91,25 @@ def load(ep):
         first = next((i for i, x in enumerate(chapter["cuts"]) if not x.get("title")), None)  # a title card keeps the label off
         for i, cut in enumerate(chapter["cuts"]):
             if cut.get("end_card"):  # only the animation is seen; the clip before it stands in for the picture and a silent sound
-                cut = {"clip": clip, "in": 0, "out": 7, "volume": -60, "not_faces": [[0, 0, 1, 1]], **cut}
-            clip = cut["clip"]
+                cut = {**{k: last[k] for k in ("clip", "sound") if k in last}, "in": 0, "out": 7, "volume": -60, "not_faces": [[0, 0, 1, 1]], **cut}
+            last, clip = cut, cut["clip"]
             where = f"chapter {c + 1} cut {i + 1} ({cut['clip']})"
             clips = find_clip(src, clip, edit.get("date", ""))
             if len(clips) != 1:
                 errors.append(f"{where}: {len(clips)} files match")
                 continue
             frames = round((cut["out"] - cut["in"]) * FPS)
-            if frames < 20 or cut["in"] < 0 or not cut.get("end_card") and cut["out"] > probe(clips[0]):
+            if frames < 20 or cut["in"] < 0 or not cut.get("end_card") and cut["out"] > probe(clips[0])[0]:
                 errors.append(f"{where}: {cut['in']}-{cut['out']} is not inside the clip")
+            if cut.get("sound"):
+                other, t = cut["sound"]
+                found = find_clip(src, other, edit.get("date", ""))
+                if len(found) != 1 or not probe(found[0])[1] or not 0 <= t < probe(found[0])[0] - 1:
+                    errors.append(f"{where}: no sound to take from {other} at {t}")
+                    continue
+                cut = {**cut, "sound": [found[0], t]}
+            elif not probe(clips[0])[1]:
+                errors.append(f'{where}: has no sound, take it from another clip with "sound": ["0001", 0]')
             if bool(cut.get("zh")) != bool(cut.get("en")):
                 errors.append(f"{where}: needs both zh and en")
             label = [chapter["title"], chapter["title_en"]] if i == first and chapter.get("label", True) else None
@@ -258,6 +271,7 @@ def render(cut, work):
     graph += f";[v]{','.join(tail + ['format=yuv420p'])}[out]"
     part = work / f"{out.stem}.part.mp4"
     cmd = ["ffmpeg", "-v", "error", "-y", "-init_hw_device", gpu(), "-filter_hw_device", "vk",
+           *(["-hwaccel", "cuda"] if faces.yunet.nvidia()[0] else []),
            *(["-i", str(END_CARD)] if cut.get("end_card") else ["-ss", f"{cut['in']:.4f}", "-i", str(cut["path"])])]
     if blur:
         cmd += ["-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{faces.MASK_W}x{faces.MASK_H * len(faces.LEVELS)}", "-r", faces.FPS, "-i", "-"]
@@ -311,11 +325,12 @@ def sample(frame):
 def ambient(cut, work):
     """The cut's own sound, brought near one level without sudden loud moments, JOIN samples longer than its picture."""
     n = sample(cut["start"] + cut["frames"]) - sample(cut["start"])
+    path, start = cut.get("sound") or (cut["path"], cut["in"])
     out = work / f"amb_{name(cut)}_{key(cut, n, AMBIENT, EVEN, JOIN)}.wav"
     if not out.exists():
-        level = usual(cut["path"], "-ss", f"{cut['in']:.4f}", "-t", f"{n / RATE:.4f}")
+        level = usual(path, "-ss", f"{start:.4f}", "-t", f"{n / RATE:.4f}")
         gain = max(-20, min(10, AMBIENT - level))
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{cut['in']:.4f}", "-i", cut["path"], "-map", "0:a:0", "-af",
+        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.4f}", "-i", path, "-map", "0:a:0", "-af",
              f"highpass=f=90,volume={gain:.1f}dB,{EVEN},volume={cut.get('volume', 0)}dB,alimiter=limit=0.7:level=0,aresample={RATE},atrim=end_sample={n + JOIN}",
              "-ac", "2", "-ar", RATE, "-c:a", "pcm_s16le", out])
     return out
@@ -412,8 +427,9 @@ def main():
     work = ep / "_work"
     work.mkdir(exist_ok=True)
     todo = [c for c in cuts if not a.only or c["clip"] in a.only]
-    print(f"{len(todo)} cuts, {sum(c['frames'] for c in todo) / FPS:.0f}s; finding faces", flush=True)
-    with ProcessPoolExecutor(6) as pool:
+    card = yunet.nvidia()[0]
+    print(f"{len(todo)} cuts, {sum(c['frames'] for c in todo) / FPS:.0f}s; finding faces on {card or 'the processor'}", flush=True)
+    with ProcessPoolExecutor(3 if card else 6) as pool:  # more than 3 fill the memory of an 8 GB card and stall
         list(pool.map(find_faces, [(c, work) for c in todo]))
     print("rendering", flush=True)
     with ThreadPoolExecutor(3) as pool:
@@ -425,7 +441,8 @@ def main():
     (work / "list.txt").write_text("".join(f"file '{c.name}'\n" for c in clips), encoding="utf-8")
     part = ep / "final.part.mp4"  # an interrupted run never leaves a broken final.mp4 behind
     run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-i", work / "list.txt", "-i", track, "-map", "0:v", "-map", "1:a",
-         "-c:v", "copy", "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", part])
+         # joining rounds each cut's start to a microsecond; over hundreds of cuts that adds up, so put every frame back on the grid
+         "-c:v", "copy", "-bsf:v", "setts=pts=round(PTS/1001)*1001:dts=round(DTS/1001)*1001:duration=1001", "-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", part])
     check(part, cuts)
     part.replace(ep / "final.mp4")
 
