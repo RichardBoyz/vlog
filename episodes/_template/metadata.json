@@ -1,10 +1,10 @@
 {
   "title": "本集標題（建議 40～60 字內，避免標題黨）",
-  "description": "建議開啟字幕觀看🔔\n\n簡短介紹這支 Vlog 的內容。\n\n⏱️ 時間軸\n00:00 精彩預告\n00:10 老街散步\n01:30 海邊夕陽\n\n#Vlog #日常",
+  "description": "建議開啟字幕觀看🔔\n\n簡短介紹這支 Vlog 的內容。\n\n⏱️ 時間軸\n00:00 開始\n00:10 老街散步\n01:30 海邊夕陽\n\n#Vlog #日常",
   "localizations": {
     "en": {
       "title": "English title for this episode (under 100 characters)",
-      "description": "Best watched with subtitles on [CC] 🔔\n\nA short introduction to this vlog.\n\n⏱️ Chapters\n00:00 Highlights\n00:10 Old Street Walk\n01:30 Sunset by the Sea\n\n#Vlog #Travel"
+      "description": "Best watched with subtitles on [CC] 🔔\n\nA short introduction to this vlog.\n\n⏱️ Chapters\n00:00 Intro\n00:10 Old Street Walk\n01:30 Sunset by the Sea\n\n#Vlog #Travel"
     }
   },
   "tags": [

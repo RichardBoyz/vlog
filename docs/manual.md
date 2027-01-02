@@ -31,7 +31,7 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
   "source": "D:/影片/2026-01-01",
   "date": "20260101",
   "chapters": [
-    {"title": "精彩預告", "title_en": "Highlights", "label": false, "bgm": "bright", "cuts": [
+    {"title": "開始", "title_en": "Intro", "label": false, "bgm": "bright", "cuts": [
       {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0002", "in": 1.0, "out": 6.0, "title": ["台南", "TAINAN"]}
