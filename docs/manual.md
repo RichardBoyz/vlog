@@ -31,7 +31,7 @@ uv run .claude/skills/vlog-plan/scripts/inspect_raw.py episodes/<集數> --sourc
   "source": "D:/影片/2026-01-01",
   "date": "20260101",
   "chapters": [
-    {"title": "精彩預告", "title_en": "Highlights", "label": false, "bgm": "bright", "cuts": [
+    {"title": "開始", "title_en": "Intro", "label": false, "bgm": "bright", "cuts": [
       {"clip": "0001", "in": 2.0, "out": 4.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0003", "in": 5.0, "out": 7.5, "note": ["建議開啟字幕觀看", "Best watched with subtitles on"]},
       {"clip": "0002", "in": 1.0, "out": 6.0, "title": ["台南", "TAINAN"]}
@@ -132,6 +132,9 @@ uv run .claude/skills/vlog-subtitles/scripts/srt_tools.py validate episodes/<集
 ## 標題、說明和預覽圖
 
 - `metadata.json`：YouTube 的標題、說明和標籤。說明裡貼上 `chapters.txt` 的內容，YouTube 就會顯示章節
+  - `title`、`description` 是中文版，`localizations.en` 裡的是英文版，章節名稱各用各的語言。YouTube 依觀眾的語言自動換
+  - `subtitleLanguages` 列出的語言都要有標題和說明，缺了上傳時會停下
+  - 說明第一行寫字幕提醒，收合時也看得到
 - `thumbnail.jpg`：預覽圖，自己做好放進這一集的資料夾。16:9、至少 1280x720、2 MB 以內。從成片截圖，人臉就已經遮好
 
 檢查預覽圖的尺寸和大小，並產生縮小後的樣子：
