@@ -62,6 +62,7 @@ uv run .claude/skills/youtube-upload/scripts/upload.py upload episodes/<集數>
 | 不公開，有連結才能看 | `upload episodes/<集數> --privacy unlisted` |
 | 排程公開 | `upload episodes/<集數> --publish-at 2026-01-10T20:00:00+08:00` |
 | 改過字幕，重新上傳 | `captions episodes/<集數> --replace` |
+| 改過標題、說明或標籤（含英文版），更新到 YouTube。在 YouTube 工作室改過的會被 `metadata.json` 蓋掉 | `details episodes/<集數>` |
 | 換預覽圖 | `thumbnail episodes/<集數>` |
 
 - 上傳成功後會產生 `upload.json`。有這個檔就不會再傳第二次，避免重複；影片真的要重傳時才刪掉它

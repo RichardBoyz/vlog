@@ -8,6 +8,7 @@ Usage:
   python upload.py auth
   python upload.py upload episodes/<ep> [--privacy private|unlisted|public] [--publish-at RFC3339]
   python upload.py captions episodes/<ep> [--replace]
+  python upload.py details episodes/<ep>
   python upload.py thumbnail episodes/<ep>
 """
 import argparse
@@ -153,6 +154,31 @@ def upload_captions_for(yt, video_id: str, ep: Path, replace: bool = False) -> l
     return uploaded
 
 
+def listing(meta: dict) -> dict:
+    """The title, description and tags, with a version for every subtitle language."""
+    default = meta.get("defaultLanguage", "zh-TW")
+    others = meta.get("localizations", {})
+    missing = [
+        lang for lang in meta.get("subtitleLanguages", [])
+        if lang != default and not all(others.get(lang, {}).get(k) for k in ("title", "description"))
+    ]
+    if missing:
+        sys.exit(f"metadata.json has no title and description for {', '.join(missing)} — add them under localizations")
+    return {
+        "snippet": {
+            "title": meta["title"][:100],
+            "description": meta["description"],
+            "tags": meta.get("tags", []),
+            "categoryId": str(meta.get("categoryId", 22)),
+            "defaultLanguage": default,
+            "defaultAudioLanguage": meta.get("defaultAudioLanguage", "zh-TW"),
+        },
+        "localizations": {
+            lang: {"title": x["title"][:100], "description": x["description"]} for lang, x in others.items()
+        },
+    }
+
+
 def cmd_upload(ep: Path, privacy: str, publish_at: str | None, skip_captions: bool, skip_thumbnail: bool) -> None:
     upload_json = ep / "upload.json"
     if upload_json.exists():
@@ -168,6 +194,7 @@ def cmd_upload(ep: Path, privacy: str, publish_at: str | None, skip_captions: bo
         sys.exit(f"missing {video_path}")
 
     meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+    texts = listing(meta)
     yt, channel = verified_client()
 
     status = {
@@ -179,20 +206,8 @@ def cmd_upload(ep: Path, privacy: str, publish_at: str | None, skip_captions: bo
     if "containsSyntheticMedia" in meta:
         status["containsSyntheticMedia"] = meta["containsSyntheticMedia"]
 
-    body = {
-        "snippet": {
-            "title": meta["title"][:100],
-            "description": meta["description"],
-            "tags": meta.get("tags", []),
-            "categoryId": str(meta.get("categoryId", 22)),
-            "defaultLanguage": meta.get("defaultLanguage", "zh-TW"),
-            "defaultAudioLanguage": meta.get("defaultAudioLanguage", "zh-TW"),
-        },
-        "status": status,
-    }
-
     media = MediaFileUpload(str(video_path), chunksize=CHUNK_SIZE, resumable=True)
-    req = yt.videos().insert(part="snippet,status", body=body, media_body=media)
+    req = yt.videos().insert(part="snippet,status,localizations", body={**texts, "status": status}, media_body=media)
 
     print(f"Uploading {video_path.name} ({video_path.stat().st_size / (1024 * 1024):.1f} MB) to {channel['title']}...")
     resp = None
@@ -246,6 +261,22 @@ def cmd_captions(ep: Path, replace: bool) -> None:
     upload_json.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def cmd_details(ep: Path) -> None:
+    record, _ = load_uploaded_video_id(ep)
+    texts = listing(json.loads((ep / "metadata.json").read_text(encoding="utf-8-sig")))
+    yt, _ = verified_client()
+    live = yt.videos().list(part="localizations", id=record["id"]).execute().get("items", [])
+    if not live:
+        sys.exit(f"video {record['id']} is not on the channel any more")
+    # the update replaces every language, so keep the ones added in YouTube Studio
+    main_text = {k: texts["snippet"][k] for k in ("title", "description")}
+    texts["localizations"] = {
+        **live[0].get("localizations", {}), **texts["localizations"], texts["snippet"]["defaultLanguage"]: main_text,
+    }
+    yt.videos().update(part="snippet,localizations", body={"id": record["id"], **texts}).execute()
+    print(f"Title and description updated: {record['url']} ({', '.join(texts['localizations'])})")
+
+
 def cmd_thumbnail(ep: Path) -> None:
     record, upload_json = load_uploaded_video_id(ep)
     yt, _ = verified_client()
@@ -272,6 +303,9 @@ def main() -> None:
     c.add_argument("episode", type=Path)
     c.add_argument("--replace", action="store_true", help="Replace existing caption tracks of the same language")
 
+    d = sub.add_parser("details", help="Update the title, description and tags of an uploaded video")
+    d.add_argument("episode", type=Path)
+
     t = sub.add_parser("thumbnail")
     t.add_argument("episode", type=Path)
 
@@ -282,6 +316,8 @@ def main() -> None:
         cmd_upload(a.episode, a.privacy, a.publish_at, a.skip_captions, a.skip_thumbnail)
     elif a.cmd == "captions":
         cmd_captions(a.episode, a.replace)
+    elif a.cmd == "details":
+        cmd_details(a.episode)
     elif a.cmd == "thumbnail":
         cmd_thumbnail(a.episode)
 

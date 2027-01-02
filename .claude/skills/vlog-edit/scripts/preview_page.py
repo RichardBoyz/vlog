@@ -76,7 +76,10 @@ def words(ep):
                         for c in parse_srt(ep / "subtitles" / f"{lang}.srt")] for lang in ("zh-TW", "en")}
     # one track for both, because the browser decides the order of two tracks itself
     subtitles["both"] = [[*zh[:2], f"{zh[2]}\n{en[2]}"] for zh, en in zip(subtitles["zh-TW"], subtitles["en"], strict=True)]
-    return {"title": meta["title"], "description": meta["description"], "subtitles": subtitles, "chapters": chapters}
+    # every language's text is shown, so a missing or wrong one is noticed before the upload
+    about = "\n\n".join([meta["description"], *(f"【{lang}】{x['title']}\n\n{x['description']}"
+                                               for lang, x in meta.get("localizations", {}).items())])
+    return {"title": meta["title"], "description": about, "subtitles": subtitles, "chapters": chapters}
 
 
 def prepare(ep):
